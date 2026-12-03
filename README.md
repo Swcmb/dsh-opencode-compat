@@ -134,7 +134,11 @@ Or install dsh-ops separately when the compatibility plugin is already present:
 dsh plugin --profile <profile> add dsh-ops@latest
 ~~~
 
-Ensure the dsh-ops Standard or Cordis file-tool preset is active and its Bash tool is published when you need the six additional aliases. The DSH Desktop application reserves its `desktop` profile from the standalone npm CLI; use the CLI bundled with that Desktop installation or its plugin manager for that profile. The bundled CLI is typically located below `<DSH_INSTALL>/resources/runtime/cli/bin/`.
+Ensure the dsh-ops Standard or Cordis file-tool preset is active and its Bash tool is published when you need the six additional aliases. The DSH Desktop application reserves its `desktop` profile from the standalone npm CLI; use the CLI bundled with that Desktop installation or its plugin manager for that profile. The bundled CLI is typically at `<DSH_INSTALL>/resources/runtime/cli/bin/dsh.cmd`:
+
+~~~powershell
+& "<DSH_INSTALL>/resources/runtime/cli/bin/dsh.cmd" plugin --profile desktop add dsh-ops@latest @swcmb/dsh-opencode-compat@latest
+~~~
 
 Check the active profile's composed configuration:
 
