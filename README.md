@@ -1,98 +1,199 @@
 # @swcmb/dsh-opencode-compat
 
-DSH 插件：把 OpenCode 系模型幻觉出的少量工具名，安全地映射到 DSH 原生工具。
+**OpenCode tool-name compatibility for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness).**
 
-## 解决什么问题
+Some models call tools using names learned from OpenCode even when the active DSH profile exposes different native tool names. This plugin registers compatibility aliases and delegates each call to the real DSH tool, preserving the target tool's execution path.
 
-glm / glm-flash 等经 opencode2api 接入的模型，在工具 schema 很大时会按 OpenCode 的训练记忆调用：
+- **Package:** \`@swcmb/dsh-opencode-compat\`
+- **Runtime:** Node.js \`>=22.19.0\`
+- **License:** MIT
 
-```text
-tool/call  name="shell"     args={"command":"Get-ChildItem"}
-tool/call  name="todowrite" args={"todos":[...]}
-tool/call  name="webfetch"  args={"url":"..."}
-tool/call  name="websearch" args={"query":"..."}
-```
+[Features](#features) · [Tool mappings](#tool-mappings) · [Requirements](#requirements) · [Installation](#installation) · [Troubleshooting](#troubleshooting)
 
-DSH 里对应的是 `pwsh`、`todo_write`、`web_fetch`、`web_search`。本插件把这 4 个名字注册成兼容别名，参数按目标工具 schema 归一化后**委托给原生工具**。
+## Features
 
-## 映射表
+The plugin has two compatibility layers:
 
-| 别名 | DSH 真实工具 | 参数归一化 |
+1. **Core DSH aliases:** four profile-level aliases for commonly hallucinated OpenCode tool names.
+2. **dsh-ops aliases:** six aliases for file and shell operations provided by the dsh-ops tool family. These register in agent scope and as a global fallback.
+
+Aliases are normal DSH tools. The plugin does not implement its own file reader, file search engine, or shell process runner; it resolves the real target and delegates to that target's \`execute\` function or the DSH tool invocation API.
+
+## Tool mappings
+
+### Core aliases
+
+| Model-facing alias | DSH target | Argument handling |
 |---|---|---|
-| `shell` | `pwsh` | `command`、`workdir`、`timeout`→`timeoutMs`；缺 `description` 时从 `command` 生成 |
-| `todowrite` | `todo_write` | 原样（`todos`） |
-| `webfetch` | `web_fetch` | 只保留 `url` |
-| `websearch` | `web_search` | `query` → `queries: [query]` |
+| \`shell\` | \`pwsh\` | Requires \`command\`; forwards \`workdir\`; maps \`timeout\` to \`timeoutMs\`; synthesizes \`description\` when absent; clamps timeout to 600,000 ms |
+| \`todowrite\` | \`todo_write\` | Passes the \`todos\` payload through |
+| \`webfetch\` | \`web_fetch\` | Keeps the \`url\` argument |
+| \`websearch\` | \`web_search\` | Converts a single \`query\` into \`queries: [query]\`; preserves an existing \`queries\` array |
 
-`shell` 不再自己 spawn PowerShell。它调用原生 `pwsh` 的 `execute`，因此 DSH 的命令黑名单、工作目录解析、沙箱与审批链继续生效。
+The most important safety property is the \`shell\` mapping: it **delegates to DSH's native \`pwsh\` tool**. It does not spawn PowerShell itself. DSH's native command policy, sandbox, working-directory handling, timeout, and approval flow remain in the target tool's execution path.
 
-## ops_* 层：read / glob / grep / bash / ls / list
+### dsh-ops aliases
 
-`read`/`glob`/`grep` 这三个名字**本机内核是有的**（agent 创建后约 5–6 秒注册到位），
-但它们注册在 **agent 自己的作用域**，profile 根插件在 global 层注册同名工具会撞：
-
-```text
-tool "read" is already registered (for a per-agent variant, register through that agent's `agent.ctx` instead)
-```
-
-所以这一层用两条腿走（`lib/ops-aliases.js`）：
-
-1. `agent/created` 时通过 `agent.ctx.plugin(child => child.inject(['tools'], …))` 注册进
-   **agent 本层**——与目标工具同层，且 `tools.restrict({ deny })` 只能遮继承来的全局名，
-   遮不掉本层；
-2. 再在 global 层注册一份，供没有 agent 上下文的调用兜底。
-
-| 别名 | 委托目标 | 实际作用 |
+| Model-facing alias | dsh-ops target | Argument handling |
 |---|---|---|
-| `read` | `ops_inspect_local_file` | 兜底：官方工具到位前的那几秒 |
-| `glob` | `ops_glob` | 同上 |
-| `grep` | `ops_grep` | 同上 |
-| `bash` | `ops_bash` | **真实补充**：内核从不注册 `bash`（命令工具是 `ops_bash` / `pwsh`） |
-| `ls` / `list` | `ops_glob` | **真实补充**：内核从不注册 `ls` |
+| \`read\` | \`ops_inspect_local_file\` | Accepts \`filePath\`, \`file_path\`, or \`path\`; normalizes 1-based \`offset\` and \`limit\` |
+| \`glob\` | \`ops_glob\` | Converts a string pattern to the target's pattern array and requests files |
+| \`grep\` | \`ops_grep\` | Forwards the regex pattern and converts \`include\` into the target glob array |
+| \`bash\` | \`ops_bash\` | Maps \`command\`/\`cmd\`, \`cwd\`/\`workdir\`, and timeout; creates a required description when absent |
+| \`ls\` | \`ops_glob\` | Requests all entry kinds with a wildcard pattern |
+| \`list\` | \`ops_glob\` | Same listing behavior as \`ls\` |
 
-同层重名时内核会拒绝（`tool "read" is already registered in this scope`），插件记日志跳过，
-不重试、不覆盖。委托拿到真实定义后调它自己的 `execute`，DSH 的参数校验、沙箱、审批与渲染
-继续生效；插件不读文件、不 spawn 进程。
+The \`bash\` alias delegates to the real \`ops_bash\` tool. It does not create a persistent shell process or execute a command outside DSH's tool implementation.
 
-> 不要用 `dsh-ops` 的 `replaceTools` 解决 `unknown tool "read"`：那是
-> `tools.restrict({ deny })`，只把官方名字藏起来，不会让 `ops_*` 接管这些名字。
+### Scope and duplicate handling
 
-## 安装
+The dsh-ops targets are published in an agent's tool scope. For that reason, this plugin registers the six aliases in two places:
 
-`cordis.patch.yml`：
+- **Agent scope:** when an agent is created, a child plugin injects the aliases beside the agent-scoped target tools.
+- **Global scope:** a fallback registration supports calls without an agent context and the short interval before some tools become available.
 
-```yaml
-- insert:
-    - id: opencode-compat
-      name: '@swcmb/dsh-opencode-compat'
-```
+The DSH kernel may register its own \`read\`, \`glob\`, or \`grep\` names in an agent scope. When a same-scope name already exists, the registry rejects the duplicate. The plugin catches the registration error and logs the skipped alias; it does not overwrite the kernel tool, retry indefinitely, or change DSH's tool restrictions.
 
-```bash
-dsh plugin --profile desktop add @swcmb/dsh-opencode-compat@latest
-```
+\`write\` and \`edit\` are not aliases provided by this package.
 
-## 工作原理
+## Requirements
 
-- 用 `ctx.inject(['tools'], scoped => scoped.tools.register(tool))` 注册 4 个别名。
-- 注册前用 `tools.get(name)` / `tools.executable(name)` 捕获真实工具定义；能委托就归一化参数后调用 `execute`，不能委托就返回「请改用 X」的可读提示，而不是 `unknown tool`。
-- 工具正常注册，调用仍经过 DSH 的 `tools/pre-execute`、guard、审批与 `tools/result`。
-- 纯 ESM，零 npm 运行时依赖，不 import `@deepseek-ai/*` 内部包。
+### Required
 
-## 测试
+- DeepSeek Harness with the Cordis \`tools\` service and agent lifecycle events.
+- Node.js 22.19.0 or newer.
+- DSH native tools \`pwsh\`, \`todo_write\`, \`web_fetch\`, and \`web_search\` for the four core aliases.
 
-```bash
-node --test packages/opencode-compat/test/compat.test.mjs
-```
+### Required for the dsh-ops alias layer
 
-覆盖：4 个别名映射、shell 参数归一化、`query→queries`、`url` 裁剪、委托成功/失败、无转发提示、`apply` 注册 4 个工具、确认不存在同名别名。
+Install and enable the DSH plugin that provides the \`ops_*\` tools, normally **dsh-ops**. The six aliases can be registered without their targets, but an invocation returns a readable target-unavailable result until the corresponding target tool is present in the active session.
 
-## 限制
+| Alias | Target dependency |
+|---|---|
+| \`read\` | \`ops_inspect_local_file\` |
+| \`glob\`, \`ls\`, \`list\` | \`ops_glob\` |
+| \`grep\` | \`ops_grep\` |
+| \`bash\` | \`ops_bash\` |
 
-1. `shell` 委托到 `pwsh`；目标环境没有 `pwsh` 时返回提示，不执行命令。
-2. 不处理 `read` / `write` / `edit` / `glob` / `grep` 的参数名；这些由 `toolgate` sidecar 负责。
-3. 不处理 `background` 参数；后台命令请直接使用 DSH 原生 `pwsh`。
-4. 参数归一化依据当前 DSH 工具 schema；DSH 升级后需要同步检查 `lib/normalize.js`。
+The exact dsh-ops package name depends on the distribution/profile you use; install the package that actually registers these target names.
 
-## 许可
+### Package dependencies
 
-MIT
+The package has no third-party npm runtime dependencies and does not import DSH's private \`@deepseek-ai/*\` modules. It uses the public Cordis tools API and Node built-ins.
+
+When using \`dsh plugin\`, pnpm must be available on PATH.
+
+## Installation
+
+### A. Install from the package registry
+
+Install into the profile that runs the agent:
+
+~~~bash
+dsh plugin --profile <profile> add @swcmb/dsh-opencode-compat@latest
+~~~
+
+For example:
+
+~~~bash
+dsh plugin --profile web add @swcmb/dsh-opencode-compat@latest
+~~~
+
+Inspect the composed profile and start or restart it:
+
+~~~bash
+dsh --profile web --dump-config
+dsh --profile web
+~~~
+
+Replace \`web\` with your profile name. Bundle membership is loaded at profile startup, so restart a running profile after adding or updating this plugin.
+
+### B. Install a local checkout
+
+From the repository directory:
+
+~~~bash
+git clone https://github.com/Swcmb/dsh-opencode-compat.git
+cd dsh-opencode-compat
+dsh plugin --profile <profile> add .
+~~~
+
+DSH/pnpm links the checkout into the selected profile. Restart the profile after installation.
+
+### C. Enable the dsh-ops layer
+
+Install the package that provides the required \`ops_*\` target tools into the same profile and ensure its tool rows are enabled for the agent.
+
+Check the active profile's composed configuration:
+
+~~~bash
+dsh --profile <profile> --dump-config
+~~~
+
+The compatibility plugin does not enable or replace dsh-ops tools on your behalf. Core aliases can operate independently of the dsh-ops layer.
+
+## Configuration
+
+There is no user-facing plugin configuration. The plugin registers its aliases when the bundle loads and resolves target tools at call time.
+
+The core aliases are registered through the profile's global \`tools\` service. The dsh-ops aliases are registered per-agent and globally. A target can be missing at startup and become available later; the alias resolves the target again when it is invoked.
+
+## Execution and safety model
+
+- **Delegation only:** each alias calls the real target tool's \`execute\` function or the DSH tool invocation API.
+- **Native shell policy:** \`shell\` delegates to \`pwsh\`; \`bash\` delegates to \`ops_bash\`.
+- **No independent filesystem access:** this plugin does not read, write, or search files itself.
+- **No independent process spawning:** this plugin does not spawn PowerShell, Bash, or another shell.
+- **Normal DSH tool lifecycle:** aliases are registered in the normal tool registry, so supported DSH pre-execution hooks, guards, approvals, result handling, and rendering continue through the delegated tool.
+- **Readable fallback:** when a target cannot be resolved, the alias returns the expected native tool name and a retry hint instead of failing with an opaque unknown-tool response.
+- **No same-name overrides:** duplicate registration is logged and skipped.
+
+The delegated target remains responsible for its own security policy and execution semantics.
+
+## Troubleshooting
+
+### An alias returns a target-unavailable message
+
+Confirm that the DSH profile enables the native target:
+
+- \`shell\` → \`pwsh\`
+- \`todowrite\` → \`todo_write\`
+- \`webfetch\` → \`web_fetch\`
+- \`websearch\` → \`web_search\`
+- dsh-ops aliases → the corresponding \`ops_*\` target in the table above
+
+For dsh-ops aliases, confirm that dsh-ops is installed in the same profile and its tools are exposed to the current agent.
+
+### An alias is missing
+
+Inspect the DSH startup log for \`[dsh-opencode-compat]\`. The plugin logs registered aliases, skipped duplicate registrations, and the targets it successfully captured. A same-scope duplicate is intentionally skipped.
+
+### shell fails although pwsh works
+
+The \`shell\` schema requires a non-empty string \`command\`. The adapter derives a description when missing and maps \`timeout\` to \`timeoutMs\`; the maximum forwarded timeout is 600,000 ms. Use the target's native parameter shape when a model call omits required data.
+
+### glob/read/grep conflict with kernel tools
+
+The kernel may register the same names in the agent scope. This plugin does not replace an existing same-scope tool. Use the DSH-native tool that is already present, or inspect the logs to see whether the compatibility alias was skipped.
+
+## Development and tests
+
+~~~bash
+npm test
+~~~
+
+The test suite covers core alias schemas and mappings, shell timeout normalization, delegation success and failure, readable missing-target hints, agent/global registration, dsh-ops argument mapping, and duplicate-registration behavior.
+
+### Source layout
+
+| Path | Purpose |
+|---|---|
+| \`lib/index.js\` | Core aliases, target resolution, delegation, and plugin registration |
+| \`lib/normalize.js\` | Pure core alias mappings and argument normalizers |
+| \`lib/ops-aliases.js\` | Agent/global dsh-ops alias registration and argument mapping |
+| \`test/compat.test.mjs\` | Core alias behavior and registration tests |
+| \`test/ops-aliases.test.mjs\` | dsh-ops mappings, delegation, and scope tests |
+
+## License
+
+[MIT](LICENSE).
