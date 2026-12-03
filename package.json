@@ -1,5 +1,5 @@
 {
-  "name": "@ianwusb/dsh-opencode-compat",
+  "name": "@swcmb/dsh-opencode-compat",
   "version": "0.3.0",
   "description": "DSH plugin: map OpenCode-style shell/todowrite/webfetch/websearch names to native DSH tools (safe delegation only).",
   "type": "module",

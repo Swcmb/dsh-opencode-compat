@@ -1,4 +1,4 @@
-# @ianwusb/dsh-opencode-compat bundle layer
+# @swcmb/dsh-opencode-compat bundle layer
 - insert:
     - id: opencode-compat
-      name: '@ianwusb/dsh-opencode-compat'
+      name: '@swcmb/dsh-opencode-compat'

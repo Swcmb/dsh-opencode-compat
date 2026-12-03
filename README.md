@@ -1,4 +1,4 @@
-# @ianwusb/dsh-opencode-compat
+# @swcmb/dsh-opencode-compat
 
 DSH 插件：把 OpenCode 系模型幻觉出的少量工具名，安全地映射到 DSH 原生工具。
 
@@ -64,11 +64,11 @@ tool "read" is already registered (for a per-agent variant, register through tha
 ```yaml
 - insert:
     - id: opencode-compat
-      name: '@ianwusb/dsh-opencode-compat'
+      name: '@swcmb/dsh-opencode-compat'
 ```
 
 ```bash
-dsh plugin --profile desktop add @ianwusb/dsh-opencode-compat@latest
+dsh plugin --profile desktop add @swcmb/dsh-opencode-compat@latest
 ```
 
 ## 工作原理
