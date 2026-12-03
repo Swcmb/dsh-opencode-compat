@@ -66,7 +66,7 @@ The DSH kernel may register its own `read`, `glob`, or `grep` names in an agent 
 
 ### Required for the dsh-ops alias layer
 
-Install and enable the DSH plugin that provides the `ops_*` tools, normally **dsh-ops**. The six aliases can be registered without their targets, but an invocation returns a readable target-unavailable result until the corresponding target tool is present in the active session.
+Install and enable [`dsh-ops`](https://github.com/T-Auto/dsh-ops), which publishes the `ops_*` file and shell tools. The six aliases can be registered without their targets, but an invocation returns a readable target-unavailable result until the corresponding target tool is published in the active agent scope. With the current dsh-ops bundle, enable a file-tool preset such as Standard or Cordis for `ops_inspect_local_file`, `ops_glob`, and `ops_grep`, and enable its Bash publishing path for `ops_bash`.
 
 | Alias | Target dependency |
 |---|---|
@@ -75,7 +75,7 @@ Install and enable the DSH plugin that provides the `ops_*` tools, normally **ds
 | `grep` | `ops_grep` |
 | `bash` | `ops_bash` |
 
-The exact dsh-ops package name depends on the distribution/profile you use; install the package that actually registers these target names.
+The package name is `dsh-ops`. Its installation and configuration details are maintained in the [dsh-ops repository](https://github.com/T-Auto/dsh-ops).
 
 ### Package dependencies
 
@@ -120,9 +120,21 @@ dsh plugin --profile <profile> add .
 
 DSH/pnpm links the checkout into the selected profile. Restart the profile after installation.
 
-### C. Enable the dsh-ops layer
+### C. Install and enable the dsh-ops layer
 
-Install the package that provides the required `ops_*` target tools into the same profile and ensure its tool rows are enabled for the agent.
+Install dsh-ops into the same profile. You can install both packages in one command:
+
+~~~bash
+dsh plugin --profile <profile> add dsh-ops@latest @swcmb/dsh-opencode-compat@latest
+~~~
+
+Or install dsh-ops separately when the compatibility plugin is already present:
+
+~~~bash
+dsh plugin --profile <profile> add dsh-ops@latest
+~~~
+
+Ensure the dsh-ops Standard or Cordis file-tool preset is active and its Bash tool is published when you need the six additional aliases. The DSH Desktop application reserves its `desktop` profile from the standalone npm CLI; use the CLI bundled with that Desktop installation or its plugin manager for that profile. The bundled CLI is typically located below `<DSH_INSTALL>/resources/runtime/cli/bin/`.
 
 Check the active profile's composed configuration:
 
