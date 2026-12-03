@@ -1,4 +1,4 @@
-# @swcmb/dsh-opencode-compat
+# dsh-opencode-compat
 
 **OpenCode tool-name compatibility for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness).**
 
