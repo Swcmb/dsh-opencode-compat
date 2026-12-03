@@ -2,7 +2,7 @@
 
 **OpenCode tool-name compatibility for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness).**
 
-Some models call tools using names learned from OpenCode even when the active DSH profile exposes different native tool names. This plugin registers compatibility aliases and delegates each call to the real DSH tool, preserving the target tool's execution path.
+Some models call tools using names learned from OpenCode even when the active DSH profile exposes different native tool names. This plugin registers compatibility aliases and delegates each call to DSH's real tool implementation. It uses the DSH invocation API when available and does not implement its own tool semantics.
 
 - **Package:** `@swcmb/dsh-opencode-compat`
 - **Runtime:** Node.js `>=22.19.0`
@@ -144,7 +144,7 @@ The core aliases are registered through the profile's global `tools` service. Th
 - **Native shell policy:** `shell` delegates to `pwsh`; `bash` delegates to `ops_bash`.
 - **No independent filesystem access:** this plugin does not read, write, or search files itself.
 - **No independent process spawning:** this plugin does not spawn PowerShell, Bash, or another shell.
-- **Normal DSH tool lifecycle:** aliases are registered in the normal tool registry, so supported DSH pre-execution hooks, guards, approvals, result handling, and rendering continue through the delegated tool.
+- **Delegation details:** core aliases prefer the DSH `tools.invoke`/`tools.call` API when available; otherwise they call the resolved target definition's `execute` method. The dsh-ops aliases call the resolved target definition's `execute` method directly. The plugin reuses target implementations and does not add an independent sandbox, policy engine, or approval UI. Exact hook and approval behavior for nested/direct delegation depends on the target implementation and the DSH runtime.
 - **Readable fallback:** when a target cannot be resolved, the alias returns the expected native tool name and a retry hint instead of failing with an opaque unknown-tool response.
 - **No same-name overrides:** duplicate registration is logged and skipped.
 
